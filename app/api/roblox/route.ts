@@ -1,0 +1,2 @@
+import {NextResponse} from 'next/server';
+export async function GET(req:Request){const username=new URL(req.url).searchParams.get('username');if(!username)return NextResponse.json({error:'Username required'},{status:400});const r=await fetch('https://users.roblox.com/v1/usernames/users',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({usernames:[username],excludeBannedUsers:true})});const d=await r.json();if(!d.data?.[0])return NextResponse.json({error:'Username not found'},{status:404});return NextResponse.json(d.data[0]);}
