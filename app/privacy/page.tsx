@@ -116,8 +116,7 @@ export default function PrivacyPage() {
             10. Contact
           </h2>
           <p className="mt-2">
-            For privacy enquiries, please contact the
-            Oaktrack operator through the website.
+            For privacy enquiries, please contact @stcteside.
           </p>
         </div>
       </section>
