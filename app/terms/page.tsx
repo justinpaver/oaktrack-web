@@ -67,51 +67,47 @@ const sections = [
 
 export default function TermsPage() {
   return (
-    <main className="min-h-screen bg-gray-50 px-5 py-16">
-      <div className="mx-auto max-w-2xl">
+    <main className="!min-h-screen !bg-white !px-6 !py-16">
+      <div className="!mx-auto !max-w-3xl">
 
 
-        <header className="mb-10">
-          <h1 className="text-3xl font-bold tracking-tight text-gray-900">
+        <header className="!mb-10 !text-left">
+          <h1 className="!mb-3 !text-3xl !font-bold !text-gray-900">
             Terms of Service
           </h1>
-          <p className="mt-3 text-sm text-gray-500">
+          <p className="!text-sm !text-gray-500">
             Last updated: 3 December 2026
           </p>
         </header>
 
 
-        <article className="rounded-xl border border-gray-200 bg-white px-8 py-4 shadow-sm sm:px-10">
-          {sections.map((section, index) => (
-            <section
+        <div className="!border-t !border-gray-200">
+          {sections.map((section) => (
+            <div
               key={section.title}
-              className={`py-7 text-left ${
-                index !== 0
-                  ? "border-t border-gray-100"
-                  : ""
-              }`}
+              className="!border-b !border-gray-200 !py-7 !text-left"
             >
-              <h2 className="text-base font-semibold text-gray-900">
+              <h2 className="!mb-4 !text-lg !font-semibold !text-gray-900">
                 {section.title}
               </h2>
 
 
-              <div className="mt-4 space-y-3">
-                {section.paragraphs.map((paragraph, i) => (
+              <div className="!space-y-3">
+                {section.paragraphs.map((paragraph, index) => (
                   <p
-                    key={i}
-                    className="text-sm leading-7 text-gray-600"
+                    key={index}
+                    className="!m-0 !text-left !text-sm !leading-7 !text-gray-600"
                   >
                     {paragraph}
                   </p>
                 ))}
               </div>
-            </section>
+            </div>
           ))}
-        </article>
+        </div>
 
 
-        <footer className="mt-8 text-center text-xs text-gray-400">
+        <footer className="!mt-8 !text-left !text-xs !text-gray-400">
           Oaktrack
         </footer>
 
