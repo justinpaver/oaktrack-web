@@ -1,2 +1,8 @@
-import {NextResponse} from 'next/server';
-export async function POST(req:Request){const {token}=await req.json();if(!process.env.ADMIN_TOKEN||token!==process.env.ADMIN_TOKEN)return NextResponse.json({ok:false},{status:401});return NextResponse.json({ok:true});}
+import { NextResponse } from 'next/server';
+import { adminTokenMatches } from '@/lib/admin';
+
+export async function POST(req: Request) {
+  const body = await req.json().catch(() => null);
+  if (!adminTokenMatches(body?.token)) return NextResponse.json({ ok: false }, { status: 401 });
+  return NextResponse.json({ ok: true });
+}
