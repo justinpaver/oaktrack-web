@@ -21,7 +21,7 @@ export default function TermsPage() {
           <p className="mt-3 leading-7 text-gray-600 dark:text-gray-400">
             By accessing or using Oaktrack, you agree to these Terms of Service.
           </p>
-        </div className="py-6 first:pt-0">
+        </div>
 
 
         <div className="py-6 first:pt-0">
@@ -34,7 +34,7 @@ export default function TermsPage() {
           <p className="mt-3 leading-7 text-gray-600 dark:text-gray-400">
             Oaktrack is not affiliated with or endorsed by Roblox Corporation.
           </p>
-        </div className="py-6 first:pt-0">
+        </div>
 
 
         <div className="py-6 first:pt-0">
@@ -44,7 +44,7 @@ export default function TermsPage() {
           <p className="mt-3 leading-7 text-gray-600 dark:text-gray-400">
             Users may authenticate using Roblox OAuth. You are responsible for maintaining the security of your account.
           </p>
-        </div className="py-6 first:pt-0">
+        </div>
 
 
         <div className="py-6 first:pt-0">
@@ -54,7 +54,7 @@ export default function TermsPage() {
           <p className="mt-3 leading-7 text-gray-600 dark:text-gray-400">
             Users must not exploit, disrupt or interfere with Oaktrack, access accounts without permission or misuse platform functionality.
           </p>
-        </div className="py-6 first:pt-0">
+        </div>
 
 
         <div className="py-6 first:pt-0">
@@ -64,7 +64,7 @@ export default function TermsPage() {
           <p className="mt-3 leading-7 text-gray-600 dark:text-gray-400">
             Points, estimated promotion times and statistics are provided for informational and administrative purposes. Oaktrack does not guarantee promotions or rank changes.
           </p>
-        </div className="py-6 first:pt-0">
+        </div>
 
 
         <div className="py-6 first:pt-0">
@@ -74,7 +74,7 @@ export default function TermsPage() {
           <p className="mt-3 leading-7 text-gray-600 dark:text-gray-400">
             We may modify, suspend or discontinue features when necessary. Uninterrupted availability is not guaranteed.
           </p>
-        </div className="py-6 first:pt-0">
+        </div>
 
 
         <div className="py-6 first:pt-0">
@@ -84,7 +84,7 @@ export default function TermsPage() {
           <p className="mt-3 leading-7 text-gray-600 dark:text-gray-400">
             Access may be restricted where users violate these terms or threaten platform security.
           </p>
-        </div className="py-6 first:pt-0">
+        </div>
 
 
         <div className="py-6 first:pt-0">
@@ -94,7 +94,7 @@ export default function TermsPage() {
           <p className="mt-3 leading-7 text-gray-600 dark:text-gray-400">
             Oaktrack's original branding, software and design belong to their respective owners. Roblox trademarks and assets belong to Roblox Corporation.
           </p>
-        </div className="py-6 first:pt-0">
+        </div>
 
 
         <div className="py-6 first:pt-0">
@@ -104,7 +104,7 @@ export default function TermsPage() {
           <p className="mt-3 leading-7 text-gray-600 dark:text-gray-400">
             Nothing in these terms excludes or limits liability where doing so would be unlawful.
           </p>
-        </div className="py-6 first:pt-0">
+        </div>
 
 
         <div className="py-6 first:pt-0">
@@ -114,7 +114,7 @@ export default function TermsPage() {
           <p className="mt-3 leading-7 text-gray-600 dark:text-gray-400">
             These terms may be updated periodically. For questions, contact @stcteside.
           </p>
-        </div className="py-6 first:pt-0">
+        </div>
       </section>
     </main>
   );
