@@ -21,7 +21,7 @@ export async function GET(req: Request) {
   authorize.searchParams.set('redirect_uri', robloxRedirectUri(req));
   authorize.searchParams.set('scope', 'openid profile');
   authorize.searchParams.set('response_type', 'code');
-  authorize.searchParams.set('prompt', 'select_account');
+  authorize.searchParams.set('prompt', 'consent');
   authorize.searchParams.set('state', state);
 
   const response = NextResponse.redirect(authorize);
