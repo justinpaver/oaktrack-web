@@ -49,6 +49,7 @@ export async function applyPointRequest(request: PointRequest): Promise<PointReq
   const now = Date.now();
   const points = request.mode === 'add' ? (old?.points ?? 0) + request.points : request.points;
   const profile: Profile = {
+    ...(old ?? {}),
     username: request.username,
     userId: request.userId,
     points,

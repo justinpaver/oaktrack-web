@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { isAdmin } from '@/lib/admin';
+import { requireAdmin } from '@/lib/admin';
 import { redis, KEY, Profile } from '@/lib/db';
 
 export async function GET() {
@@ -13,7 +13,8 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
-  if (!isAdmin(req)) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const guard = await requireAdmin();
+  if (guard.response) return guard.response;
   try {
     const { username, points, mode = 'set' } = await req.json();
     if (typeof username !== 'string' || !Number.isInteger(points) || points < 0) {
@@ -33,6 +34,7 @@ export async function POST(req: Request) {
     const newPoints = mode === 'add' ? (old?.points || 0) + points : points;
     const now = Date.now();
     const profile: Profile = {
+      ...(old ?? {}),
       username: u.name,
       userId: u.id,
       points: newPoints,

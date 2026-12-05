@@ -1,6 +1,9 @@
 'use client';
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import type { PointRequest, Profile } from '@/lib/db';
+import { ADMIN_GROUP_NAME, ADMIN_MIN_RANK, ADMIN_MIN_RANK_NAME } from '@/lib/admin-config';
+import type { GamepassOwnership } from '@/lib/gamepass';
+import { dateInputValue, estimatePromotion, formatEstimate, nextRank, rankFor } from '@/lib/progress';
 import InstallButton from './install-button';
 
 type SessionUser = {
@@ -19,43 +22,16 @@ type AdminRequest = PointRequest & {
 type SessionResponse = {
   user: SessionUser | null;
   oauthConfigured: boolean;
+  isAdmin: boolean;
+  adminCheckFailed?: boolean;
+  gamepassOwnership?: GamepassOwnership | null;
 };
-
-const ranks = [
-  { name: 'Crew Member', points: 100 },
-  { name: 'Senior Crew Member', points: 500 },
-  { name: 'Team Leader', points: 1000 },
-  { name: 'Assistant Manager', points: 2000 },
-];
 
 const statusLabel: Record<PointRequest['status'], string> = {
   pending: 'Pending review',
   approved: 'Approved',
   rejected: 'Rejected',
 };
-
-function rankFor(points: number) {
-  return ranks.filter((rank) => points >= rank.points).at(-1)?.name || 'Not yet ranked';
-}
-
-function next(points: number) {
-  return ranks.find((rank) => points < rank.points) || null;
-}
-
-function estimate(profile: Profile) {
-  const nextRank = next(profile.points);
-  if (!nextRank) return 'Highest configured rank reached';
-  const remain = nextRank.points - profile.points;
-  if (profile.history.length < 2) return 'Not enough tracking history yet';
-  const first = profile.history[0];
-  const last = profile.history.at(-1)!;
-  const hours = (last.at - first.at) / 3600000;
-  if (hours < 0.5 || last.points <= first.points) return 'Not enough tracking history yet';
-  const rate = (last.points - first.points) / hours;
-  const days = remain / (rate * 24);
-  if (!Number.isFinite(days) || days < 0) return 'Unavailable';
-  return days < 1 ? `About ${Math.max(1, Math.round(days * 24))} hour(s)` : `About ${Math.ceil(days)} day(s)`;
-}
 
 function requestText(request: PointRequest) {
   return request.mode === 'add'
@@ -66,7 +42,7 @@ function requestText(request: PointRequest) {
 function authErrorMessage(code: string) {
   switch (code) {
     case 'not_configured':
-      return 'Roblox verification is not configured yet. Add the Roblox OAuth environment variables to enable it.';
+      return 'Roblox verification is not configured yet. Add the Roblox OAuth variables and SESSION_SECRET to enable it.';
     case 'invalid_state':
       return 'Roblox verification expired. Please try again.';
     case 'token_exchange_failed':
@@ -81,14 +57,60 @@ function authErrorMessage(code: string) {
   }
 }
 
+function plural(count: number, singular: string, pluralForm = `${singular}s`) {
+  return count === 1 ? singular : pluralForm;
+}
+
+function PromotionDetails({ profile }: { profile: Profile }) {
+  const target = nextRank(profile.points);
+  const estimate = estimatePromotion(profile);
+
+  return (
+    <>
+      <p>
+        Points: <strong>{profile.points.toLocaleString()}</strong>
+      </p>
+      <p>
+        Current rank: <strong>{rankFor(profile.points).name}</strong>
+      </p>
+      {target ? (
+        <>
+          <p>
+            Next rank: <strong>{target.name}</strong>
+          </p>
+          <p>
+            Points needed: <strong>{(target.points - profile.points).toLocaleString()}</strong>
+          </p>
+          <p>
+            Estimated time: <strong>{formatEstimate(estimate)}</strong>
+          </p>
+          {estimate.status === 'ready' && (
+            <small>
+              Based on {estimate.updates} recorded {plural(estimate.updates, 'point update')}. Recent updates are
+              weighted more heavily, and 2x points on Saturdays are included
+              {estimate.gamepass
+                ? ' along with your permanent 2x gamepass (the two do not stack)'
+                : ''}
+              .
+            </small>
+          )}
+        </>
+      ) : (
+        <p>Highest configured rank reached.</p>
+      )}
+    </>
+  );
+}
+
 export default function Home() {
   const [profiles, setProfiles] = useState<Profile[]>([]);
+  const [profilesReady, setProfilesReady] = useState(false);
   const [username, setUsername] = useState('');
   const [profile, setProfile] = useState<Profile | null>(null);
   const [error, setError] = useState('');
 
-  const [token, setToken] = useState('');
-  const [admin, setAdmin] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [adminCheckFailed, setAdminCheckFailed] = useState(false);
   const [adminUser, setAdminUser] = useState('');
   const [points, setPoints] = useState('');
   const [mode, setMode] = useState<'set' | 'add'>('set');
@@ -106,20 +128,67 @@ export default function Home() {
   const [requestError, setRequestError] = useState('');
   const [myRequests, setMyRequests] = useState<PointRequest[]>([]);
 
+  const [gamepassOwnership, setGamepassOwnership] = useState<GamepassOwnership | null>(null);
+  const [gamepassChecked, setGamepassChecked] = useState(false);
+  const [gamepassDate, setGamepassDate] = useState(() => dateInputValue(Date.now()));
+  const [multiplierMessage, setMultiplierMessage] = useState('');
+  const [multiplierError, setMultiplierError] = useState('');
+  const [savingMultiplier, setSavingMultiplier] = useState(false);
+
   const [pendingRequests, setPendingRequests] = useState<AdminRequest[]>([]);
   const [adminRequestsMessage, setAdminRequestsMessage] = useState('');
 
   async function loadProfiles() {
-    const response = await fetch('/api/profiles', { cache: 'no-store' });
-    if (!response.ok) return;
-    const list = (await response.json()) as Profile[];
-    setProfiles(list);
-    setProfile((current) => (current ? list.find((item) => item.userId === current.userId) ?? null : null));
+    try {
+      const response = await fetch('/api/profiles', { cache: 'no-store' });
+      if (!response.ok) return;
+      const list = (await response.json()) as Profile[];
+      setProfiles(list);
+      setProfile((current) => (current ? list.find((item) => item.userId === current.userId) ?? null : null));
+    } catch {
+      // Leave the last known leaderboard in place when the network is unavailable.
+    } finally {
+      setProfilesReady(true);
+    }
   }
 
   async function loadMyRequests() {
-    const response = await fetch('/api/requests', { cache: 'no-store' });
-    if (response.ok) setMyRequests((await response.json()) as PointRequest[]);
+    try {
+      const response = await fetch('/api/requests', { cache: 'no-store' });
+      if (response.ok) setMyRequests((await response.json()) as PointRequest[]);
+    } catch {
+      // Keep the requests already shown if the network is unavailable.
+    }
+  }
+
+  async function loadPendingRequests() {
+    let response: Response;
+    try {
+      response = await fetch('/api/admin/requests', { cache: 'no-store' });
+    } catch {
+      setAdminRequestsMessage('Could not reach the server. Try again in a moment.');
+      return;
+    }
+    if (response.status === 401 || response.status === 403) {
+      setIsAdmin(false);
+      setPendingRequests([]);
+      if (response.status === 401) {
+        setSession(null);
+        setMyRequests([]);
+      }
+      setAdminRequestsMessage(
+        response.status === 401
+          ? 'Your Roblox session expired. Verify again to review requests.'
+          : 'Admin access required.',
+      );
+      return;
+    }
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      setAdminRequestsMessage(data.error || 'Could not load pending requests.');
+      return;
+    }
+    setPendingRequests((await response.json()) as AdminRequest[]);
   }
 
   async function loadSession() {
@@ -129,25 +198,22 @@ export default function Home() {
       const data = (await response.json()) as SessionResponse;
       setSession(data.user);
       setOauthConfigured(data.oauthConfigured);
-      if (data.user) await loadMyRequests();
-      else setMyRequests([]);
+      setIsAdmin(data.isAdmin);
+      setAdminCheckFailed(Boolean(data.adminCheckFailed));
+      setGamepassOwnership(data.gamepassOwnership ?? null);
+      if (data.user) {
+        await loadMyRequests();
+        if (data.isAdmin) await loadPendingRequests();
+        else setPendingRequests([]);
+      } else {
+        setMyRequests([]);
+        setPendingRequests([]);
+      }
+    } catch {
+      // The sign-in state is unknown if the session endpoint cannot be reached.
     } finally {
       setSessionReady(true);
     }
-  }
-
-  async function loadPendingRequests() {
-    const response = await fetch('/api/admin/requests', {
-      headers: { 'x-admin-token': token },
-      cache: 'no-store',
-    });
-    if (response.status === 401) {
-      setAdmin(false);
-      setPendingRequests([]);
-      setAdminRequestsMessage('Admin session expired. Unlock again.');
-      return;
-    }
-    if (response.ok) setPendingRequests((await response.json()) as AdminRequest[]);
   }
 
   useEffect(() => {
@@ -157,12 +223,26 @@ export default function Home() {
     const params = new URLSearchParams(window.location.search);
     const auth = params.get('auth');
     const authFailure = params.get('auth_error');
-    if (auth === 'success') setAuthMessage('Roblox account verified. You can now submit your points.');
+    if (auth === 'success') setAuthMessage('Roblox account verified. Your promotion estimate and point tools are now available.');
     if (authFailure) setAuthError(authErrorMessage(authFailure));
     if (auth || authFailure) window.history.replaceState(null, '', window.location.pathname);
     // Runs once on mount.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const myProfile = session ? profiles.find((item) => item.userId === session.userId) : undefined;
+
+  useEffect(() => {
+    const saved = Boolean(myProfile?.gamepassSince);
+    const verifiedOwns = gamepassOwnership === 'owns';
+    const verifiedDoesNotOwn = gamepassOwnership === 'does-not-own';
+    // A public Roblox inventory is authoritative. If it says the gamepass is not
+    // owned, stop showing the saved setting (saving clears it).
+    setGamepassChecked(verifiedOwns || (saved && !verifiedDoesNotOwn));
+    setGamepassDate(
+      myProfile?.gamepassSince ? dateInputValue(myProfile.gamepassSince) : dateInputValue(Date.now()),
+    );
+  }, [myProfile?.userId, myProfile?.gamepassSince, gamepassOwnership]);
 
   async function lookup(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -187,11 +267,18 @@ export default function Home() {
     setMessage('');
     const response = await fetch('/api/profiles', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-admin-token': token },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username: adminUser, points: Number(points), mode }),
     });
-    const data = await response.json();
+    const data = await response.json().catch(() => ({}));
     if (!response.ok) {
+      if (response.status === 401 || response.status === 403) {
+        setIsAdmin(false);
+        if (response.status === 401) {
+          setSession(null);
+          setMyRequests([]);
+        }
+      }
       setMessage(data.error || 'Could not save');
       return;
     }
@@ -199,42 +286,32 @@ export default function Home() {
     setAdminUser('');
     setPoints('');
     await loadProfiles();
-    if (admin) await loadPendingRequests();
+    if (isAdmin) await loadPendingRequests();
   }
 
-  async function unlockAdmin(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function refreshAdminAccess() {
     setMessage('');
-    const response = await fetch('/api/admin/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ token }),
-    });
-    if (response.ok) {
-      setAdmin(true);
-      setMessage('Admin mode enabled for this session.');
-      await loadPendingRequests();
-    } else {
-      setMessage('Incorrect admin token.');
-    }
-  }
-
-  function lockAdmin() {
-    setAdmin(false);
-    setPendingRequests([]);
     setAdminRequestsMessage('');
-    setToken('');
+    await loadSession();
   }
 
   async function reviewRequest(id: string, action: 'approve' | 'reject') {
     setAdminRequestsMessage('');
     const response = await fetch('/api/admin/requests', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-admin-token': token },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ id, action }),
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
+      if (response.status === 401 || response.status === 403) {
+        setIsAdmin(false);
+        setPendingRequests([]);
+        if (response.status === 401) {
+          setSession(null);
+          setMyRequests([]);
+        }
+      }
       setAdminRequestsMessage(data.error || 'Could not review request.');
       return;
     }
@@ -247,11 +324,19 @@ export default function Home() {
     setAdminRequestsMessage('');
     const response = await fetch('/api/admin/requests', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-admin-token': token },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ action: 'approve-all' }),
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
+      if (response.status === 401 || response.status === 403) {
+        setIsAdmin(false);
+        setPendingRequests([]);
+        if (response.status === 401) {
+          setSession(null);
+          setMyRequests([]);
+        }
+      }
       setAdminRequestsMessage(data.error || 'Could not approve requests.');
       return;
     }
@@ -273,6 +358,7 @@ export default function Home() {
     if (!response.ok) {
       if (response.status === 401) {
         setSession(null);
+        setIsAdmin(false);
         setMyRequests([]);
         setRequestError('Your Roblox session expired. Verify again to submit points.');
       } else {
@@ -290,18 +376,60 @@ export default function Home() {
     await loadMyRequests();
   }
 
+  async function saveMultiplier(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setMultiplierMessage('');
+    setMultiplierError('');
+    setSavingMultiplier(true);
+    try {
+      const response = await fetch('/api/profiles/me', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          gamepass: gamepassChecked,
+          since: gamepassChecked ? gamepassDate : null,
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        if (response.status === 401) {
+          setSession(null);
+          setIsAdmin(false);
+          setMyRequests([]);
+          setMultiplierError('Your Roblox session expired. Verify again to update your multiplier.');
+        } else {
+          setMultiplierError(data.error || 'Could not save your multiplier.');
+        }
+        return;
+      }
+      setMultiplierMessage('Multiplier settings saved. Your estimate has been updated.');
+      await loadProfiles();
+    } finally {
+      setSavingMultiplier(false);
+    }
+  }
+
   async function logout() {
     await fetch('/api/auth/session', { method: 'DELETE' });
     setSession(null);
+    setIsAdmin(false);
+    setAdminCheckFailed(false);
+    setGamepassOwnership(null);
     setMyRequests([]);
+    setPendingRequests([]);
     setRequestMessage('');
     setRequestError('');
     setAuthMessage('Signed out.');
+    setMessage('');
+    setAdminUser('');
+    setPoints('');
+    setAdminRequestsMessage('');
+    setMultiplierMessage('');
+    setMultiplierError('');
   }
 
   const sorted = useMemo(() => profiles.slice().sort((a, b) => b.points - a.points), [profiles]);
-  const myProfile = session ? profiles.find((item) => item.userId === session.userId) : undefined;
-  const nextRank = profile ? next(profile.points) : null;
+  const today = dateInputValue(Date.now());
 
   return (
     <main>
@@ -333,30 +461,15 @@ export default function Home() {
         {profile && (
           <div className="result">
             <h3>{profile.username}</h3>
-            <p>
-              Points: <strong>{profile.points.toLocaleString()}</strong>
-            </p>
-            <p>
-              Current rank: <strong>{rankFor(profile.points)}</strong>
-            </p>
-            {nextRank ? (
-              <>
-                <p>
-                  Next rank: <strong>{nextRank.name}</strong>
-                </p>
-                <p>
-                  Points needed: <strong>{(nextRank.points - profile.points).toLocaleString()}</strong>
-                </p>
-                <p>
-                  Estimated time: <strong>{estimate(profile)}</strong>
-                </p>
-              </>
-            ) : (
-              <p>Highest configured rank reached.</p>
-            )}
-            <small>Estimates are based on recorded point snapshots, not logged Roblox activity.</small>
+            <PromotionDetails profile={profile} />
           </div>
         )}
+        <p>
+          <small>
+            Estimates use recorded point additions, weight recent activity more heavily, and include 2x Saturdays and
+            the permanent 2x Points gamepass. They are not guarantees.
+          </small>
+        </p>
       </section>
 
       <section>
@@ -378,7 +491,7 @@ export default function Home() {
                 <tr key={item.userId}>
                   <td>{index + 1}</td>
                   <td>{item.username}</td>
-                  <td>{rankFor(item.points)}</td>
+                  <td>{rankFor(item.points).name}</td>
                   <td>{item.points.toLocaleString()}</td>
                 </tr>
               ))}
@@ -388,10 +501,10 @@ export default function Home() {
       </section>
 
       <section>
-        <h2>Your points</h2>
+        <h2>Your points &amp; estimate</h2>
         <p>
-          Verify your Roblox account to add yourself to the system or update your points. Every change is reviewed by an
-          administrator before it appears on the leaderboard.
+          Verify your Roblox account to add yourself to the system, update your points, and see your own promotion
+          estimate. Every change is reviewed by an administrator before it appears on the leaderboard.
         </p>
         {authMessage && <p>{authMessage}</p>}
         {authError && <p className="error">{authError}</p>}
@@ -413,6 +526,113 @@ export default function Home() {
               Current tracked points:{' '}
               <strong>{myProfile ? myProfile.points.toLocaleString() : 'Not tracked yet'}</strong>
             </p>
+
+            {!profilesReady ? (
+              <p>Loading your promotion estimate...</p>
+            ) : myProfile ? (
+              <>
+                <div className="result">
+                  <h3>Your promotion estimate</h3>
+                  <PromotionDetails profile={myProfile} />
+                </div>
+
+                <div className="result">
+                  <h3>Point multiplier</h3>
+                  <p>
+                    <small>
+                      2x Point Saturdays are applied automatically. The permanent 2x Points gamepass also gives 2x
+                      points, and the two do not stack. Set the date you got the gamepass so your estimate uses the
+                      right rate.
+                    </small>
+                  </p>
+                  {gamepassOwnership === 'owns' ? (
+                    <p>
+                      <small>Roblox verified that this account owns the permanent 2x Points gamepass.</small>
+                    </p>
+                  ) : gamepassOwnership === 'does-not-own' ? (
+                    <p>
+                      <small>
+                        Roblox does not show the permanent 2x Points gamepass on this account. If you just bought it,
+                        check again in a moment.
+                        {myProfile.gamepassSince
+                          ? ' Your saved setting is turned off above; save to remove it from your estimate.'
+                          : ''}
+                      </small>
+                    </p>
+                  ) : gamepassOwnership === 'unknown' ? (
+                    <p>
+                      <small>
+                        Roblox could not check the gamepass because your inventory is private or unavailable. You can
+                        still set it manually.
+                      </small>
+                    </p>
+                  ) : null}
+                  <form onSubmit={saveMultiplier}>
+                    <label className="checkbox-row">
+                      <input
+                        type="checkbox"
+                        checked={gamepassChecked}
+                        disabled={gamepassOwnership === 'owns' || gamepassOwnership === 'does-not-own'}
+                        onChange={(event) => {
+                          setGamepassChecked(event.target.checked);
+                          setMultiplierMessage('');
+                          setMultiplierError('');
+                        }}
+                      />
+                      <span>
+                        {gamepassOwnership === 'owns'
+                          ? 'Permanent 2x Points gamepass (verified)'
+                          : gamepassOwnership === 'does-not-own'
+                            ? 'Permanent 2x Points gamepass (not detected)'
+                            : 'I have the permanent 2x Points gamepass'}
+                      </span>
+                    </label>
+                    {gamepassChecked && (
+                      <>
+                        <label htmlFor="gamepass-since">Gamepass active since</label>
+                        <input
+                          id="gamepass-since"
+                          type="date"
+                          value={gamepassDate}
+                          max={today}
+                          onChange={(event) => {
+                            setGamepassDate(event.target.value);
+                            setMultiplierMessage('');
+                            setMultiplierError('');
+                          }}
+                          required
+                        />
+                        {gamepassOwnership === 'owns' && !myProfile.gamepassSince && (
+                          <p>
+                            <small>Choose the date you got the gamepass, then save to update your estimate.</small>
+                          </p>
+                        )}
+                      </>
+                    )}
+                    <button type="submit" disabled={savingMultiplier}>
+                      {savingMultiplier ? 'Saving...' : 'Save multiplier'}
+                    </button>
+                    <button
+                      type="button"
+                      className="secondary"
+                      onClick={() => loadSession()}
+                      disabled={savingMultiplier}
+                    >
+                      Check Roblox again
+                    </button>
+                    {multiplierError && <p className="error">{multiplierError}</p>}
+                    {multiplierMessage && <p>{multiplierMessage}</p>}
+                  </form>
+                </div>
+              </>
+            ) : (
+              <p>
+                <small>
+                  Your multiplier can be set once your points are tracked. Submit a point request below to get started.
+                </small>
+              </p>
+            )}
+
             <form onSubmit={submitRequest}>
               <div className="row">
                 <label>
@@ -471,7 +691,7 @@ export default function Home() {
                 Verify with Roblox
               </a>
             ) : (
-              <p className="error">Roblox verification is not configured yet. Add the Roblox OAuth environment variables to enable it.</p>
+              <p className="error">Roblox verification is not configured yet. Add the Roblox OAuth variables and SESSION_SECRET to enable it.</p>
             )}
           </>
         )}
@@ -479,16 +699,47 @@ export default function Home() {
 
       <section>
         <h2>Admin</h2>
-        {!admin ? (
-          <form onSubmit={unlockAdmin}>
-            <label>Admin token</label>
-            <div className="row">
-              <input type="password" value={token} onChange={(event) => setToken(event.target.value)} required />
-              <button>Unlock</button>
+        {!sessionReady ? (
+          <p>Checking Roblox sign-in...</p>
+        ) : !session ? (
+          <>
+            <p>
+              Admin access is verified through Roblox. Sign in with an account that is {ADMIN_MIN_RANK_NAME} (rank{' '}
+              {ADMIN_MIN_RANK}) or above in {ADMIN_GROUP_NAME}.
+            </p>
+            {oauthConfigured ? (
+              <a className="button-link" href="/api/auth/roblox">
+                Verify with Roblox
+              </a>
+            ) : (
+              <p className="error">Roblox verification is not configured yet.</p>
+            )}
+          </>
+        ) : !isAdmin ? (
+          <>
+            <div className="identity">
+              {session.picture && <img className="avatar" src={session.picture} alt="" width={28} height={28} />}
+              <span>
+                Signed in as <strong>{session.username}</strong>
+              </span>
+              <button type="button" className="secondary" onClick={refreshAdminAccess}>
+                Check access again
+              </button>
             </div>
-          </form>
+            <p>
+              {adminCheckFailed
+                ? 'Roblox could not confirm your group rank right now. Try again in a moment.'
+                : `Admin access requires ${ADMIN_MIN_RANK_NAME} (rank ${ADMIN_MIN_RANK}) or above in ${ADMIN_GROUP_NAME}.`}
+            </p>
+          </>
         ) : (
           <>
+            <div className="identity">
+              {session.picture && <img className="avatar" src={session.picture} alt="" width={28} height={28} />}
+              <span>
+                Signed in as <strong>{session.username}</strong> - admin access confirmed.
+              </span>
+            </div>
             <form onSubmit={save}>
               <div className="row">
                 <label>
@@ -511,9 +762,6 @@ export default function Home() {
                 required
               />
               <button type="submit">Save points</button>
-              <button type="button" className="secondary" onClick={lockAdmin}>
-                Lock admin
-              </button>
             </form>
 
             <div className="admin-requests">

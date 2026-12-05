@@ -1,10 +1,11 @@
 import { NextResponse } from 'next/server';
-import { isAdmin } from '@/lib/admin';
+import { requireAdmin } from '@/lib/admin';
 import { PointRequest, REQUEST_KEY, redis } from '@/lib/db';
 import { applyPointRequest, pendingRequestsForAdmin } from '@/lib/requests';
 
-export async function GET(req: Request) {
-  if (!isAdmin(req)) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+export async function GET() {
+  const guard = await requireAdmin();
+  if (guard.response) return guard.response;
   try {
     return NextResponse.json(await pendingRequestsForAdmin());
   } catch {
@@ -13,7 +14,8 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  if (!isAdmin(req)) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const guard = await requireAdmin();
+  if (guard.response) return guard.response;
 
   const body = await req.json().catch(() => null);
   const action = body?.action;

@@ -15,7 +15,9 @@ export type SessionUser = {
 type SessionPayload = SessionUser & { iat: number; exp: number };
 
 function sessionSecret() {
-  return process.env.SESSION_SECRET || process.env.ADMIN_TOKEN || '';
+  // SESSION_SECRET is required. The old admin password (ADMIN_TOKEN) is deliberately
+  // not used here: knowing it must not allow someone to forge an admin session.
+  return process.env.SESSION_SECRET || '';
 }
 
 function base64Url(value: string | Buffer) {
@@ -74,7 +76,7 @@ export function sessionCookieOptions(maxAge = SESSION_MAX_AGE) {
 }
 
 export function robloxOAuthConfigured() {
-  return Boolean(process.env.ROBLOX_CLIENT_ID && process.env.ROBLOX_CLIENT_SECRET);
+  return Boolean(process.env.ROBLOX_CLIENT_ID && process.env.ROBLOX_CLIENT_SECRET && process.env.SESSION_SECRET);
 }
 
 export function robloxRedirectUri(req: Request) {
